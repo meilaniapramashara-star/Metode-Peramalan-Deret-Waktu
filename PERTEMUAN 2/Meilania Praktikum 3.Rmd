@@ -1,0 +1,264 @@
+---
+title: "Praktikum 3 - Regresi dengan Peubah Lag"
+author: "Meilania Pramashara"
+date: "2026-09-03"
+output: 
+  distill::distill_article:
+    toc: true
+    toc_depth: 4
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(message = FALSE, warning = FALSE)
+```
+
+# **Persiapan Data**
+
+### Packages
+```{r}
+library(dLagM)
+library(dynlm)
+library(MLmetrics)
+library(lmtest)
+library(car)
+library(ggplot2)
+```
+
+### Impor dan Pembagian data
+```{r}
+data_air <- read.csv("C:\\Users\\prama\\OneDrive\\Documents\\Semester 5\\Metode Pengumpulan Deret Waktu\\NewDelhi_Air_quality.csv")
+y <- data_air$AQI
+x <- data_air$o3
+
+train <- data_air[1:58,]
+test <- data_air [59:72,]
+
+train.ts <- ts(train)
+test.ts <- ts(test)
+data_air.ts <- ts(data_air)
+```
+
+# **Model** **_Kyock_**
+
+Model _Koyck_ digunakan untuk mengatasi permasalahan _infinite distributed lag_, yaitu kondisi ketika pengaruh variabel independen dari periode-periode sebelumnya berlangsung hingga sangat panjang. Model ini mengasumsikan bahwa pengaruh suatu lag akan semakin berkurang seiring bertambahnya jarak waktu lag tersebut. 
+
+Melalui proses transformasi matematis, pengaruh historis variabel $(X)$ yang panjang dapat disederhanakan ke dalam satu variabel lag dari peubah dependen, yaitu $(Y_{t-1})$. Dengan demikian, model _Koyck_ dapat dituliskan sebagai berikut :
+
+$$
+Y_t = a(1-\lambda) + \beta_0 X_t + \lambda Y_{t-1} + V_t
+$$
+
+dengan $(V_t)$ merupakan galat gabungan (_composite error term_). Pada hasil estimasi model, komponen $(V_t)$ tidak ditampilkan karena diasumsikan memiliki nilai harapan sama dengan nol.
+
+### Membangun Model Koyck
+```{r}
+model.koyck <- koyckDlm(x = train$o3, y = train$AQI)
+summary(model.koyck)
+```
+
+**Persamaan:** 
+
+$$
+\hat{Y}_t = 0.26260 + 0.25823X_t + 0.42943Y_{t-1}
+$$
+
+Dengan asumsi peubah lain konstan, setiap kenaikan 1 satuan $(X_t)$, akan meningkatkan $(Y_t)$ sebesar 0.25823 satuan. Setiap kenaikan satu satuan pada $(Y_{t-1})$ akan meningkatkan $(Y_t)$ sebesar 0.42943. Terdapat hubungan positif antara nilai $(Y)$ periode sebelumnya dan nilai $(Y)$ periode saat ini sehingga pada taraf 5% peubah $(X_t)$ dan lag peubah dependen $(Y{t-1})$ berpengaruh signifikan terhadap $(Y_t)$. Sebesar 94,49% keragaman $(Y_t)$ dapat dijelaskan oleh $(X_t)$ dan $(Y_{t-1})$ sedangkan sisanya dijelaskan faktor lain di luar model. 
+
+**Peramalan:**
+
+```{r}
+fore.koyck <- forecast(model = model.koyck, x = test$o3, h = 14)
+fore.koyck
+```
+
+### MAPE
+```{r}
+# Cek akurasi (MAPE) pada data testing
+mape.koyck <- MAPE(fore.koyck$forecasts, test$AQI)
+cat("MAPE Model Koyck:", mape.koyck, "\n")
+```
+
+# **_Regression with Distributed Lag (DLM)_**
+
+Model _Distributed Lag Model_ (DLM) menetapkan jumlah lag yang akan dimasukkan ke dalam model. Banyaknya periode masa lalu yang dipertimbangkan dinyatakan oleh parameter q, sehingga pengaruh variabel independen hanya diperhitungkan hinngga lag ke-q. 
+
+**Persamaan:**
+
+$$
+Yt=α+β0Xt+β1Xt−1+⋯+βqXt−q+et
+$$
+
+### Pemodelan (Lag = 2)
+
+Parameter q = 2, maka dimasukkan ke $(X_t), (X_{t-1})$ dan $(X_{t-2})$ 
+
+```{r}
+model.dlm <- dlm(x = train$o3, y = train$AQI, q = 2)
+summary(model.dlm)
+```
+
+Diperoleh persamaan:
+
+$$
+\hat{Y}_t =−0.170522+0.487583Xt −0.017540Xt −0.005899Xt−2 
+$$
+
+Variabel $(X_t)$ berpengaruh positif dan signifikan terhadap $(Y_t)$ pada taraf 5% sedangkan variabel $(X_{t-1})$ dan $(X_{t-2})$ tidak berpengaruh signifikan. Nilai koefisien determinasi sebesar 97,63% menunjukkan bahwa sebagian besar variasi $(Y_t)$ mampu dijelaskan oleh variabel independen yang digunakan dalam model. Hasil uji F menunjukkan model keseluruhan signifikan dengan nilai p-value kurang dari 0,05.
+
+### Penentuan Lag Optimum
+
+Mencari nilai q terbaik berdasarkan _Akaike Information Criterion_ (AIC) terkecil menggunakan fungsi finiteDLMauto().
+
+```{r}
+finiteDLMauto(formula = AQI ~ o3,
+              data = data.frame(train), q.min = 1, q.max = 10,
+              model.type = "dlm", error.type = "AIC", trace = TRUE)
+```
+
+Nilai AIC terkecil dianggap lebih baik karena mampu memberikan keseimbangan yang optimal antara ketepatan model dalam menjelaskan data. AIC terkecil ada pada q = 10 yaitu sebesar 24,1. Selanjutnya akan dibangun ulang modelnya:
+
+```{r}
+# Membangun ulang DLM dengan Lag Optimum (q=10)
+model.dlm.opt <- dlm(x = train$o3, y = train$AQI, q = 10)
+summary(model.dlm.opt)
+```
+
+Berdasarkan hasil estimasi DLM dengan lag optimum 10 diperoleh nilai AIC sebesar 24,108 dan BIC sebesar 48,433. Nilai tersebut lebih kecil dibandingkan model dengan lag yang lebih rendah, sehingga model DLM lag 10 dipilih sebagai model terbaik. Selain itu, nilai $(R^2)$ sebesar 98,77% menunjukkan bahwa model mampu menjelaskan sebagian besar variasi peubah dependen. Hasil uji F juga menunjukkan bahwa model signifikan secara simultan pada taraf 5%.
+
+### Peramalan model DLM Optimum
+```{r}
+fore.dlm.opt <- forecast(model = model.dlm.opt, x = test$o3, h = 14)
+mape.dlm.opt <- MAPE(fore.dlm.opt$forecasts, test$AQI)
+cat("MAPE Model DLM Optimum:", mape.dlm.opt, "\n")
+```
+
+Nilai Mean Absolute Percentage Error (MAPE) sebesar 1,27% menunjukkan bahwa rata-rata kesalahan prediksi model DLM optimum hanya sebesar 1,27% terhadap nilai aktual.
+
+# **_Autoregressive Distributed Lag (ARDL)_**
+
+Model Autoregressive Distributed Lag (ARDL) merupakan pengembangan model regresi deret waktu yang menggabungkan pengaruh variabel independen pada periode saat ini dan periode sebelumnya (distributed lag) serta pengaruh variabel dependen pada periode sebelumnya (autoregressive).
+
+Pada package dLagM, khususnya fungsi ardlDlm(), parameter $(p)$ menyatakan panjang lag peubah independen $(X)$, sedangkan parameter $(q)$ menyatakan panjang lag peubah dependen $(Y)$.
+
+**Persamaan:**
+
+$$
+\hat{Y}_t = \alpha + \sum_{i=0}^{p}\beta_i X_{t-i} + \sum_{j=1}^{q}\gamma_j Y_{t-j} + \varepsilon_t
+$$
+
+**Pemodelan:**
+
+```{r}
+# Model ARDL dengan lag X = 1 dan lag Y = 1
+model.ardl <- ardlDlm(formula = AQI ~ o3, data = train, p = 1, q = 1)
+summary(model.ardl)
+```
+
+$$
+\hat{Y}_t = -0.24530 + 0.48660X_t - 0.23184X_{t-1} + 0.45632Y_{t-1}
+$$
+
+Hasil pengujian menunjukkan bahwa variabel $(X_t)$, $(X_{t-1})$, dan $(Y_{t-1})$ berpengaruh signifikan terhadap $(Y_t)$ pada taraf signifikansi 5%. Koefisien $(X_t)$ dan $(Y_{t-1}$) bernilai positif, yang menunjukkan bahwa peningkatan nilai kedua variabel tersebut cenderung meningkatkan nilai $(Y_t)$. Koefisien $(X_{t-1})$ bernilai negatif, yang menunjukkan bahwa peningkatan nilai $(X)$ pada periode sebelumnya cenderung menurunkan nilai $(Y_t)$. Nilai $(R^2)$ sebesar 97,16% mengindikasikan bahwa model mampu menjelaskan sebagian besar variasi peubah dependen dengan sangat baik.
+
+### Mencari Lag optimum dengan ACI
+
+```{r}
+model.ardl.opt <- ardlBoundOrders(data = train,ic = "AIC",formula = AQI ~ o3)
+
+# Menarik kombinasi lag dengan AIC terkecil
+min_p <- c()
+for(i in 1:10){
+  min_p[i] <- min(model.ardl.opt$Stat.table[[i]])
+}
+q_opt <- which(min_p == min(min_p, na.rm = TRUE))
+p_opt <- which(model.ardl.opt$Stat.table[[q_opt]] == min(model.ardl.opt$Stat.table[[q_opt]], na.rm = TRUE))
+
+data.frame("Lag Y opt(q)" = q_opt, "Lag X opt(p)" = p_opt, "AIC" = model.ardl.opt$min.Stat)
+```
+
+Hasil menunjukkan bahwa nilai AIC terkecil yang ditemukan dari semua kombinasi lag adalah -10.60372 dengan lag optimum untuk Y (AQI) adalah 5 dan lag optimum untuk X (o3) adalah 13, sehingga kombinasi terbaik menurut ACI adalah model ARDL (13,5)
+
+$$
+AQIt=β0+i=0∑13βiO3t−i+j=1∑5γjAQIt−j+εt
+$$
+
+### MAPE
+```{r}
+model.ardl <- ardlDlm(formula = AQI ~ o3, data = train, p = 1, q = 1)
+fore.ardl <- forecast(model = model.ardl, x = test$o3, h = 14)
+mape.ardl <- MAPE(fore.ardl$forecasts, test$AQI)
+cat("MAPE Model ARDL(1,1):", mape.ardl, "\n")
+```
+
+# **Uji Asumsi**
+
+```{r}
+# Sama dengan DLM (q=1)
+cons_lm1 <- dynlm(AQI ~ o3 + L(o3), data = train.ts)
+
+# Setara dengan Model Autoregressive Murni (Hanya melibatkan o3 dan AQI lag 1)
+cons_lm2 <- dynlm(AQI ~ o3 + L(AQI), data = train.ts)
+
+# Sama dengan ARDL (p=1, q=1)
+cons_lm3 <- dynlm(AQI ~ o3 + L(o3) + L(AQI), data = train.ts)
+```
+
+### Uji Autokorelasi (_Durbin-Watson_)
+
+H0 : Tidak ada autokorelasi
+
+```{r}
+dwtest(cons_lm1)
+```
+
+### Uji Heteroskedastisitas (_Breusch-Pagan_)
+
+H0: Ragam sisaan homogen
+
+```{r}
+bptest(cons_lm1)
+```
+
+### Uji Normalitas (Shapiro-Wilk)
+
+H0: Sisaan berdistribusi normal
+
+```{r}
+shapiro.test(residuals(cons_lm1))
+```
+
+# **Perbandingan Peforma Model**
+
+### Akurasi
+
+```{r}
+# Ringkasan Akurasi
+akurasi <- matrix(c(mape.koyck, mape.dlm.opt, mape.ardl))
+row.names(akurasi) <- c("Koyck", "DLM Optimum", "ARDL (1,1)")
+colnames(akurasi) <- c("MAPE")
+print(akurasi)
+```
+### Visualisasi Aktual vs Peramalan
+
+```{r}
+par(mfrow = c(1, 1))
+
+plot(1:nrow(test), test$AQI, type = "b", col = "black", lwd = 2,
+     ylab = "Nilai AQI (Y)", xlab = "Periode Ke-", 
+     main = "Perbandingan Model Peramalan AQI New Delhi")
+
+lines(1:nrow(test), fore.koyck$forecasts, col = "red", type = "b", pch = 16)
+lines(1:nrow(test), fore.dlm.opt$forecasts, col = "blue", type = "b", pch = 17)
+lines(1:nrow(test), fore.ardl$forecasts, col = "green", type = "b", pch = 18)
+
+legend("topleft", 
+       legend = c("Aktual", "Koyck", "DLM Optimum", "ARDL (1,1)"),
+       col = c("black", "red", "blue", "green"), 
+       lty = 1, pch = c(1, 16, 17, 18), cex = 0.8, inset = 0.02)
+```
+
+Secara visual, urutan grafik dari yang terbaik ke terburuk adalah: ARDL(1,1) > DLM Optimum > Koyck. Hal ini sesuai dengan hasil tabel MAPE. Terlihat bahwa lonjakan tajam di bagian AQI (periode 10-14), di mana model Koyck tertinggal mengikuti kenaikan aktual, sementara ARDL dan DLM Optimum lebih responsif menangkap perubahan tersebut.
+
+
+
+
