@@ -1,0 +1,391 @@
+---
+title: "Tugas Pertemuan 5"
+author: "Meilania Pramashara"
+date: "2026-09-16"
+output: 
+    rmdformats::readthedown:
+    toc_depth: 2
+    highlight: kate
+    thumbnails: false
+    lightbox: true
+    css: custom.css
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(message = FALSE, warning = FALSE)
+```
+
+# Pembangkit Proses MA(2) 
+
+Dilakukan simulasi dan analisis karakteristik model time series Moving Average orde 2 atau MA(2) dengan parameter $\theta_1 = 0.4$ dan $\theta_2 = 0.6$ berbasis 300 data yang dibangkitkan secara manual serta melalui fungsi `arima.sim()` pada perangkat lunak R. Evaluasi kestasioneran data diidentifikasi secara visual melalui plot *time series*, ACF, PACF, dan EACF, sedangkan pola hubungan linier antar-waktu diamati melalui *scatterplot* antara variabel $Y_t$ terhadap lag $Y_{t-1}$, $Y_{t-2}$, dan $Y_{t-3}$. Tahapan analisis diakhiri dengan menguji presisi hasil simulasi melalui perbandingan nilai autokorelasi sampel terhadap nilai autokorelasi teoritisnya.
+
+## Data Awal
+
+```{r}
+set.seed(1234)
+wn <- rnorm(300)  
+ma2 <- wn[1:2]    
+```
+
+## Pembangkitan MA(2) secara Manual
+
+```{r}
+for(i in 3:300){
+  ma2[i] <- wn[i] + 0.4 * wn[i - 1] + 0.6 * wn[i - 2]
+}
+ma2
+```
+
+## Pembangkitan MA(2) secara Otomatis
+
+```{r}
+ma2.sim <- arima.sim(list(order=c(0,0,2), ma=c(0.4,0.6)), n=300)
+ma2.sim
+```
+
+```{r}
+ts.plot(ma2)
+```
+
+Berdasarkan plot time series, terlihat bahwa data MA(2) yang dibangkitkan stasioner dalam rataan
+
+## Plot ACF
+
+```{r}
+acf(ma2)
+```
+Berdasarkan plot ACF tersebut, terlihat bahwa plot ACF cuts off di lag kedua
+
+## Plot PACF
+
+```{r}
+pacf(ma2)
+```
+Berdasarkan hasil plot Partial Autocorrelation Function (PACF) di atas, terlihat bahwa grafik menunjukkan pola *tails off* yang meluruh secara perlahan mendekati nol. Pola ini juga membentuk *gelombang sinus (*damped sine wave*)* yang ditandai dengan fluktuasi nilai korelasi positif dan negatif secara bergantian pada beberapa lag awal. Kombinasi dari plot ACF yang *cut off* di lag ke-2 serta PACF yang *tails off* berbentuk gelombang sinus ini secara tegas mengonfirmasi bahwa data yang dibangkitkan merupakan proses **Moving Average orde 2 [MA(2)]**.
+
+```{r}
+TSA::eacf(ma2)
+```
+Hasil matriks EACF merekomendasikan model MA(2) sebagai model yang paling sesuai dengan karakteristik data.
+
+## Scatterplot Antar Lag
+
+## Korelasi antara Yt dengan Yt-1
+
+```{r}
+# Yt
+yt_ma <- ma2[-1]
+yt_ma
+```
+```{r}
+# Yt-1
+yt_1_ma <- ma2[-300]
+yt_1_ma
+```
+```{r}
+plot(y=yt_ma,x=yt_1_ma)
+```
+
+Plot sebar (scatterplot) antara $Y_t$ dan $Y_{t-1}$ menunjukkan adanya hubungan linier positif yang cukup kuat. Pola sebaran titik yang cenderung naik dari kiri bawah ke kanan atas mengindikasikan bahwa peningkatan nilai pada satu periode sebelumnya ($Y_{t-1}$) akan diikuti oleh peningkatan nilai pada periode saat ini ($Y_t$), yang mengonfirmasi keberadaan autokorelasi signifikan pada lag 1.
+
+```{r}
+cor(yt_ma,yt_1_ma)
+```
+
+## Korelasi antara $Y_t$ dengan $Y_{t-2}$
+
+```{r}
+#Yt
+yt_ma2 <- ma2[-c(1,2)]
+yt_ma2
+```
+
+```{r}
+#Yt-2
+yt_2_ma <- ma2[-c(299,300)]
+yt_2_ma
+```
+```{r}
+plot(y=yt_ma2,x=yt_2_ma)
+```
+Plot sebar (scatterplot) antara $Y_t$ dan $Y_{t-2}$ menunjukkan adanya hubungan linier positif yang signifikan. Pola sebaran titik yang cenderung naik ke kanan atas mengonfirmasi keberadaan autokorelasi positif pada lag 2 ($\rho_2 > 0$), yang konsisten dengan struktur teoritis proses Moving Average orde 2 [MA(2)].
+
+```{r}
+cor(yt_ma2,yt_2_ma)
+```
+Nilai koefisien autokorelasi sampel sebesar $r = 0.4339$ menunjukkan adanya hubungan linier positif dengan tingkat kekuatan sedang antar-variabel. Nilai ini mengonfirmasi bahwa terdapat ketergantungan antar-waktu yang signifikan pada lag tersebut, di mana nilai pengamatan pada masa lalu memberikan kontribusi positif terhadap nilai pengamatan saat ini.
+
+```{r}
+#Yt-3
+yt_ma2 <- ma2[-c(1, 2, 3)]
+yt_3_ma <- ma2[-c(298, 299, 300)]
+yt_3_ma
+```
+```{r}
+length(yt_ma2)
+length(yt_3_ma)
+plot(x = yt_3_ma, y = yt_ma2)
+```
+Plot sebar (scatterplot) antara $Y_t$ dan $Y_{t-3}$ menunjukkan sebaran titik yang acak tanpa membentuk pola linier tertentu. Hal ini mengonfirmasi tidak adanya autokorelasi yang signifikan pada lag 3 ($\rho_3 \approx 0$), yang memperkuat diagnosis bahwa data berproses Moving Average orde 2 [MA(2)] dengan sifat pemotongan (cut-off) setelah lag 2.
+
+```{r}
+cor(yt_ma2, yt_3_ma)
+```
+
+Nilai koefisien autokorelasi sampel sebesar $r = 0.0856$ sangat mendekati nol, yang mengindikasikan tidak adanya hubungan linier yang signifikan antar-variabel pada lag ini. Hasil ini mengonfirmasi sifat pemotongan (cut-off) teoritis pada model MA(2), di mana autokorelasi untuk lag yang lebih besar dari orde model ($k > 2$) bernilai nol.
+
+
+```{r}
+ARMAacf(ma = c(0.4, 0.6), lag.max = 3)
+```
+Hasil perhitungan ACF teoritis menggunakan ARMAacf() mengonfirmasi struktur autokorelasi model MA(2). Terlihat bahwa autokorelasi bernilai signifikan pada lag 1 ($\rho_1 = 0.4211$) dan lag 2 ($\rho_2 = 0.3947$), kemudian terputus sempurna (cut-off) menjadi 0 mulai lag 3 ($\rho_3 = 0$). Nilai teoritis lag 1 ($\approx 0.4211$) ini juga menjelaskan mengapa korelasi sampel simulasi sebelumnya berada di kisaran $0.4339$. 
+
+# Pembangkit Proses AR(2) 
+
+Dilakukan simulasi dan analisis karakteristik model time series Autoregressive orde 2 atau AR(2) dengan parameter $\phi_1 = 0.5$ dan $\phi_2 = 0.2$ berbasis 300 data yang dibangkitkan secara manual serta melalui fungsi `arima.sim()` pada perangkat lunak R. Evaluasi kestasioneran data diidentifikasi secara visual melalui plot time series, ACF, PACF, dan EACF, sedangkan pola hubungan linier antar-waktu diamati melalui scatterplot antara variabel $Y_t$ terhadap lag $Y_{t-1}$, $Y_{t-2}$, dan $Y_{t-3}$. Tahapan analisis diakhiri dengan menguji presisi hasil simulasi melalui perbandingan nilai autokorelasi sampel terhadap nilai autokorelasi teoritisnya.
+
+## Data Awal
+
+```{r}
+set.seed(1234)
+wn <- rnorm(300)
+n<-length(wn)
+n
+```
+## Pembangkitan AR(2) secara Manual 
+
+```{r}
+ar2 <- numeric(n)
+ar2[1] <- wn[1]
+ar2[2] <- wn[2]
+for (i in 3:n){ ar2[i] <- wn[i] + 0.5*ar2[i-1] + 0.2*ar2[i-2] }
+```
+## Pembangkitan AR(2) secara Otomatis
+
+```{r}
+ar2.sim <- arima.sim(list(order=c(2,0,0), ar=c(0.5,0.2)), n=300)
+ar2.sim
+```
+```{r}
+ts.plot(ar2)
+```
+Plot deret waktu (time series plot) dari data bangkitan model AR(2) menunjukkan bahwa data berfluktuasi secara konstan di sekitar rata-rata nol dengan lebar varians yang stabil sepanjang rentang pengamatan ($N=300$). Pola ini mengonfirmasi secara visual bahwa data tersebut telah memenuhi asumsi kestasioneran (stasioner dalam rata-rata dan varians).
+
+## Plot ACF
+
+```{r}
+acf(ar2)
+```
+
+ACF menunjukkan nilai autokorelasi terbesar terjadi pada lag 1 ($r_1 \approx 0.63$) dan lag 2 ($r_2 \approx 0.51$). Nilai autokorelasi meluruh secara bertahap (tails off) dari lag 1 hingga lag 7, kemudian secara statistik tidak signifikan lagi (masuk ke dalam interval batas kepercayaan $95\%$ pada $\pm 0.113$) mulai dari lag 8 ($r_8 < 0.113$). Patterns peluruhan numerik ini mengonfirmasi sifat khas proses Autoregressive orde 2 [AR(2)].
+
+## PACF AR
+
+```{r}
+pacf(ar2)
+```
+
+PACF) menunjukkan bahwa autokorelasi parsial bernilai signifikan hanya pada lag 1 ($\phi_{11} \approx 0.63$) dan lag 2 ($\phi_{22} \approx 0.14$), yang keduanya berada di luar interval batas kepercayaan $95\%$. Mulai lag 3 dan seterusnya, nilai PACF terputus secara drastis (cuts off) dan berfluktuasi di dalam batas signifikansi ($\pm 0.113$). Pola cuts off setelah lag 2 ini mengonfirmasi secara tegas bahwa data berproses Autoregressive orde 2 [AR(2)].
+
+```{r}
+TSA::eacf(ar2)
+```
+
+Pembentukan pola segitiga 'o' yang dimulai dari lag $p = 2$ dan $q = 0$ ini menunjukkan bahwa model tentatif yang paling tepat untuk data deret waktu tersebut adalah ARMA(2,0) atau AR(2).
+
+## Scatterplot Antar Lag
+
+## Korelasi antara Yt dengan Yt-1
+
+```{r}
+yt_ar <- ar2[-1]
+yt_ar
+```
+```{r}
+#Yt-1
+yt_1_ar <- ar2[-300]
+yt_1_ar
+```
+```{r}
+plot(y=yt_ar,x=yt_1_ar)
+```
+
+Plot sebar (scatterplot) antara $Y_t$ dan $Y_{t-1}$ memperlihatkan pola sebaran titik yang memanjang miring ke kanan atas. Hal ini mengindikasikan adanya hubungan linier positif yang kuat antar-pengamatan pada lag 1 ($\rho_1 > 0$), yang konsisten dengan nilai autokorelasi lag pertama yang signifikan pada model AR(2) akibat pengaruh koefisien $\phi_1 = 0.5$.
+
+```{r}
+cor(yt_ar,yt_1_ar)
+```
+## Korelasi antara Yt dengan Yt−2
+
+```{r}
+#Yt
+yt_ar2 <- ar2[-c(1,2)]
+yt_ar2
+```
+```{r}
+#Yt-2
+yt_2_ar <- ar2[-c(299,300)]
+yt_2_ar
+```
+```{r}
+plot(y=yt_ar2,x=yt_2_ar)
+```
+Plot sebar (scatterplot) antara $Y_t$ dan $Y_{t-2}$ menunjukkan pola sebaran titik yang masih cenderung miring ke kanan atas, mengindikasikan adanya hubungan linier positif moderat pada lag 2 ($\rho_2 > 0$). Sebaran titik yang sedikit lebih renggang dibanding lag 1 ini mencerminkan pengaruh langsung dari parameter $\phi_2 = 0.2$ serta kontribusi tidak langsung dari lag 1 pada model AR(2).
+
+```{r}
+cor(yt_ar2,yt_2_ar)
+```
+
+Nilai koefisien autokorelasi sampel pada lag 2 menunjukkan nilai sebesar $r_2 = 0.5837$, yang mengindikasikan hubungan linier positif dengan kekuatan moderat menuju kuat antara $Y_t$ dan $Y_{t-2}$. Nilai autokorelasi lag 2 yang signifikan positif ini konsisten dengan struktur teoritis model AR(2) akibat kombinasi pengaruh parameter $\phi_1 = 0.5$ dan $\phi_2 = 0.2$.
+
+## Korelasi antara Yt dengan Yt-3
+
+```{r}
+#Yt
+yt_ar2 <- ar2[-c(1,2,3)]
+yt_ar2
+```
+
+```{r}
+#Yt-3
+yt_3_ar <- ar2[-c(298, 299, 300)]
+yt_3_ar
+```
+
+```{r}
+plot(y=yt_ar2,x=yt_3_ar)
+```
+
+Plot sebar (scatterplot) antara $Y_t$ dan $Y_{t-3}$ memperlihatkan pola sebaran titik yang makin melebar dan renggang, meskipun secara umum masih memiliki kecenderungan positif yang lemah. Hal ini mengindikasikan bahwa ketergantungan linier antar-pengamatan pada lag 3 mengalami penurunan ($\rho_3 < \rho_2$), sesuai dengan sifat teoritis model AR(2) di mana nilai autokorelasi meluruh secara gradual (tails off) seiring bertambahnya lag.
+
+
+```{r}
+cor(yt_ar2,yt_3_ar)
+```
+Nilai koefisien autokorelasi sampel pada lag 3 mencatatkan angka sebesar $r_3 = 0.45222$, yang mengindikasikan hubungan linier positif tingkat sedang antara $Y_t$ dan $Y_{t-3}$. Penurunan nilai autokorelasi dari lag 1 hingga lag 3 ini secara konsisten mencerminkan sifat peluruhan gradual (tails off) pada model AR(2), di mana dampak ketergantungan antar-pengamatan makin memudar seiring bertambahnya rentang waktu (lag).
+
+```{r}
+ARMAacf(ar = c(0.5, 0.2), lag.max = 3)
+```
+Output dari fungsi `ARMAacf()` tersebut menampilkan nilai Autocorrelation Function (ACF) teoritis untuk model AR(2) dengan koefisien $\phi_1 = 0.5$ dan $\phi_2 = 0.2$.
+
+* **Lag 0 ($\rho_0 = 1.00000$):** Autokorelasi sempurna variabel dengan dirinya sendiri pada waktu yang sama.
+* **Lag 1 ($\rho_1 = 0.62500$):** Nilai korelasi teoritis sebesar 0.6250 pada beda waktu 1 periode.
+* **Lag 2 ($\rho_2 = 0.51250$):** Nilai korelasi teoritis sebesar 0.5125 pada beda waktu 2 periode.
+* **Lag 3 ($\rho_3 = 0.38125$):** Nilai korelasi teoritis sebesar 0.3813 pada beda waktu 3 periode. Nilai ini terus menurun secara eksponensial (meluruh/*tails off*) dan tidak terputus (*cut-off*) menjadi nol.
+
+**Kalimat Interpretasi Formal:**
+
+Terlihat bahwa nilai autokorelasi teoritis meluruh secara bertahap (*tails off*) dari lag 1 ($\rho_1 = 0.6250$), lag 2 ($\rho_2 = 0.5125$), hingga lag 3 ($\rho_3 = 0.3813$). Nilai teoritis ini sangat presisi dan berdekatan dengan nilai autokorelasi sampel hasil simulasi ($r_1 \approx 0.63$, $r_2 \approx 0.5837$, dan $r_3 \approx 0.4133$), yang membuktikan bahwa proses bangkitan data berhasil merepresentasikan karakteristik teoritis model AR(2).
+
+# Pembangkit Proses ARMA (2,2)
+
+## Data Awal
+
+```{r}
+set.seed(1234)
+phi1 <- 0.5
+phi2 <- 0.2
+theta1 <- 0.4
+theta2 <- 0.6
+```
+
+## Pembangkitan ARMA(2,2) secara Manual
+
+```{r}
+y.arma <- c(1:n)
+y.arma[1] <- wn[1]
+y.arma[2] <- wn[2]
+for (i in 3:n) {
+  y.arma[i] <- phi1*y.arma[i-1] + phi2*y.arma[i-2] + theta1*wn[i-1] + theta2*wn[i-2] + wn[i]
+}
+y.arma
+```
+## Pembangkitan ARMA(2,2) secara Otomatis
+
+```{r}
+arma22 <- arima.sim(list(order=c(2,0,2), ar=c(0.5,0.2), ma=c(0.4,0.6)), n=300)
+arma22
+```
+
+## Karakteristik ARMA (2,2)
+
+```{r}
+par(mfrow = c(1, 2))
+ts.plot(y.arma, main = "ARMA(2,2) Manual")
+ts.plot(arma22, main = "ARMA(2,2) arima.sim")
+par(mfrow = c(1, 1))
+```
+
+Karena akar-akar karakteristik AR berada di luar lingkaran satuan, data tetap memenuhi syarat kestasioneran dalam rataan.
+
+## Plot ACF
+
+```{r}
+acf(arma22)
+```
+
+Plot ACF menunjukkan pola tails off (meluruh secara bertahap) mulai dari lag 1 dan tidak terputus tegas seperti pada MA(2) murni. Hal ini konsisten dengan sifat teoritis proses ARMA, di mana keberadaan komponen AR menyebabkan autokorelasi meluruh secara eksponensial/gelombang alih-alih cut off pada lag tertentu.
+
+## Plot PACF
+
+```{r}
+pacf(arma22)
+```
+
+Plot PACF juga menunjukkan pola tails off, bukan cuts off tegas setelah lag ke-2 seperti pada AR(2) murni. Ini terjadi karena komponen MA (𝜃1,𝜃2) membuat autokorelasi parsial tidak langsung terpotong bersih, melainkan meluruh secara bertahap pada lag-lag berikutnya.
+
+## Plot EACF
+
+```{r}
+TSA::eacf(arma22)
+```
+
+Pada matriks EACF, pola segitiga 'o' mulai terbentuk secara konsisten pada baris AR ke-2 dan kolom MA ke-2 (vertex di sekitar p = 2, q = 2. Pola ini mengonfirmasi bahwa model tentatif yang paling sesuai untuk data adalah ARMA(2,2), sejalan dengan kombinasi tails off pada ACF dan PACF sebelumnya — kombinasi keduanya (bukan salah satu cut off tegas) adalah ciri khas proses campuran ARMA.
+
+## Scatterplot Antar Lag
+
+```{r}
+par(mfrow = c(1, 3))
+
+# Yt vs Yt-1
+yt <- y.arma[-1]
+yt_1 <- y.arma[-n]
+plot(y = yt, x = yt_1, main = "Yt vs Yt-1")
+
+# Yt vs Yt-2
+yt_a <- y.arma[-c(1,2)]
+yt_2 <- y.arma[-c(n-1,n)]
+plot(y = yt_a, x = yt_2, main = "Yt vs Yt-2")
+
+# Yt vs Yt-3
+yt_b <- y.arma[-c(1,2,3)]
+yt_3 <- y.arma[-c(n-2,n-1,n)]
+plot(y = yt_b, x = yt_3, main = "Yt vs Yt-3")
+```
+
+**Scatterplot Yt vs Yt-1:**
+Scatterplot antara $Y_t$ dan $Y_{t-1}$ memperlihatkan pola sebaran titik yang naik jelas dari kiri bawah ke kanan atas, menunjukkan hubungan linier positif yang kuat pada lag 1, sejalan dengan nilai autokorelasi empiris $r_1 = 0.8947$.
+
+**Scatterplot Yt vs Yt-2:**
+Pada lag 2, pola sebaran masih menunjukkan tren naik yang jelas meski sedikit lebih renggang dibanding lag 1, mencerminkan hubungan linier positif kuat ($r_2 = 0.7882$) — penurunan kekuatan korelasi ini konsisten dengan proses ARMA yang meluruh bertahap, bukan terputus mendadak.
+
+**Scatterplot Yt vs Yt-3:**
+Pada lag 3, sebaran titik mulai lebih menyebar, meski kecenderungan naik ke kanan atas masih terlihat, dengan korelasi $r_3 = 0.6177$. Pola peluruhan bertahap dari $r_1 \to r_2 \to r_3$ ($0.8947 \to 0.7882 \to 0.6177$) ini adalah ciri *tails off* khas ARMA, berbeda dari MA(2) yang terputus tegas setelah lag 2.
+
+## Autokorelasi Empiris
+
+```{r}
+cor(yt, yt_1)      # lag 1
+cor(yt_a, yt_2)    # lag 2
+cor(yt_b, yt_3)    # lag 3
+```
+
+Nilai autokorelasi sampel pada lag 1, 2, dan 3 berturut-turut adalah 0.8947, 0.7882, dan 0.6177, menunjukkan pola peluruhan bertahap (bukan pemotongan tegas), sesuai karakteristik proses campuran ARMA(2,2).
+
+## Autokorelasi Teoritis
+
+```{r}
+ARMAacf(ar = c(0.5, 0.2), ma = c(0.4, 0.6), lag.max = 3)
+```
+Hasil `ARMAacf()` memberikan nilai teoritis $\rho_1 = 0.8592$, $\rho_2 = 0.7492$, $\rho_3 = 0.5464$. Nilai-nilai ini sangat dekat dengan hasil autokorelasi empiris di atas (selisih di kisaran $0.03 - 0.07$), membuktikan bahwa data hasil simulasi (baik manual maupun `arima.sim`) berhasil merepresentasikan karakteristik teoritis model ARMA(2,2) dengan $\phi_1 = 0.5$, $\phi_2 = 0.2$, $\theta_1 = 0.4$, $\theta_2 = 0.6$.
