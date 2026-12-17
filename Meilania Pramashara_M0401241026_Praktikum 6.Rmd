@@ -1,0 +1,325 @@
+---
+title: "Pemodelan ARIMA - Pendugaan Parameter, Diagnostik Model, dan Peramalan"
+author: "Meilania Pramashara"
+date: "2026-09-25"
+output: 
+    rmdformats::readthedown:
+    toc_depth: 2
+    highlight: kate
+    thumbnails: false
+    lightbox: true
+    css: custom.css
+---
+
+Akan dilakukan pemodelan ARIMA oleh data climate 
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(message = FALSE, warning = FALSE)
+```
+
+# Load Data
+
+## Library
+
+```{r}
+library(readxl)
+library(ggplot2)
+library(tsibble)
+library(tseries)
+library(MASS)
+library(forecast)
+library(TSA)
+library(TTR)
+library(aTSA)
+library(graphics)
+```
+
+## Data
+
+```{r}
+data_climate <- read_excel("C:\\Users\\prama\\OneDrive\\Documents\\Semester 5\\Metode Pengumpulan Deret Waktu\\jena_climate_2009_2016.xls")
+data_climate <- data_climate[1:500, ]
+data_climate.ts <- ts(data_climate)
+```
+
+# Eksplorasi Data
+
+## Plot Data Penuh
+
+```{r}
+temp_ts <- ts(data_climate$`T (degC)`)
+plot.ts(
+  temp_ts,
+  type = "l",                    
+  xlab = "Waktu", 
+  ylab = "Temperature (°C)",
+  main = "Plot Data Climate"
+)
+```
+
+Berdasarkan plot data deret waktu pada data climate, terlihat bahwa adanya fluktuasi naik dari indeks 0 hingga 230 lalu turun secara signifikan pada indeks 250-350 hingga menyentuh titik terendah sekitar -10°C, kemudian melonjak mendekati -1°C pada indeks 350-500. Data akan dibagi menjadi 80% data latih dan 20% data uji.
+
+## Plot Data Latih
+
+```{r}
+climatetrain<-data_climate[1:400, ]
+train.ts <- ts(climatetrain$`T (degC)`)
+plot.ts(train.ts, lty=1, xlab="Waktu", ylab="Temperature (°C)", main="Plot Climate Train")
+```
+
+Berdasarkan plot Climate Train, terlihat bahwa pergerakan data mengalami fluktuasi naik-turun yang membentuk gelombang (siklis) dan tidak berfluktuasi di sekitar garis rata-rata yang konstan. Hal ini menunjukkan bahwa data tidak stasioner dalam rataan.
+
+## Plot Data Uji
+
+```{r}
+climatetest<-data_climate[401:500, ]
+test.ts<-ts(climatetest$`T (degC)`)
+plot.ts(test.ts, lty=1, xlab="Waktu", ylab="Temperature (°C)", main="Plot Climate Test")
+```
+
+Terlihat adanya pergeseran tingkat suhu secara bertahap dari rendah ke tinggi seiring berjalannya waktu. Data testing juga tidak stasioner dalam rataan karena didominasi oleh pergerakan tren naik.
+
+# Uji Stasioner Data
+
+## Plot ACF
+
+```{r}
+acf(train.ts)
+```
+
+Nilai autokorelasi turun secara lambat (tails off slowly) dan signifikan pada batas selang kepercayaan 95%dibanyak lag. Data train.ts tidak stasioner dalam rataan sehingga memerlukan proses differencing.
+
+## Uji ADF
+
+```{r}
+tseries::adf.test(train.ts)
+```
+H0 = Data tidak stasioner dalam rataan
+
+H1 = Data stasioner dalam rataan
+
+Nilai $p\text{-value} = 0.3571 > \alpha = 0.05$, maka gagal tolak $H_0$. Dengan tingkat kepercayaan 95%, belum cukup bukti untuk menyatakan data train.ts stasioner sehingga data train Tidak Stasioner dalam rataan.
+
+```{r}
+index <- 1:400
+bc <- boxcox((train.ts + 15) ~ index, lambda = seq(0.5, 2, by = 0.1))
+```
+```{r}
+# Nilai lambda optimum (rounded)
+lambda_opt <- bc$x[which.max(bc$y)]
+lambda_opt
+```
+```{r}
+# Selang kepercayaan 95% untuk lambda
+ci_lambda <- bc$x[bc$y > max(bc$y) - 0.5 * qchisq(0.95, df = 1)]
+
+# Batas bawah dan batas atas
+ci_lower <- min(ci_lambda)
+ci_upper <- max(ci_lambda)
+
+c(Batas_Bawah = ci_lower, Batas_Atas = ci_upper)
+```
+
+Berdasarkan plot Box-Cox, diperoleh nilai λ optimum sebesar 1.7727 dengan selang kepercayaan 95% berada pada rentang 1.36–2.00. Karena selang tersebut tidak mencakup nilai λ=1, maka disimpulkan bahwa data Climate Train belum stasioner dalam varians, sehingga dilakukan transformasi Box-Cox dengan λ=1.7727 sebelum data dianalisis lebih lanjut.
+
+# Penanganan Ketidakstasioneran Data
+
+```{r}
+# Dufferencing pertama
+train.transformed <- (train.ts + 15)^lambda_opt
+train.diff<-diff(train.transformed,differences = 1) 
+
+# Plot hasil differencing
+plot.ts(train.diff, lty=1, xlab="waktu", ylab="Data Difference 1 Climate", main="Plot Difference Climate")
+```
+Setelah dilakukan transformasi Box-Cox (λ=1.7727) untuk menstabilkan varians dan 1x differencing (d=1) untuk menstabilkan rataan, data train.diff sudah stasioner secara keseluruhan (baik dalam rataan maupun varians).
+
+## Plot ACF
+
+```{r}
+acf(train.diff)
+```
+Berdasarkan plot ACF data train.diff, cuts off pada lag ke 1, yang mengindikasikan bahwa data sudah stasioner dalam rataan. 
+
+## Uji ADF
+
+```{r}
+tseries::adf.test(train.diff)
+```
+H0 : Data tidak stasioner dalam rataan
+
+H1 : Data stasioner dalam rataan
+
+Nilai p-value sebesar 0.01 lebih kecil dari taraf nyata 5% sehingga tolak H0 atau data stasioner dalam rataan. 
+
+```{r}
+library(MASS)
+
+# 1. Sesuaikan panjang index karena differencing menghilangkan 1 observasi awal
+index_diff <- seq(1:length(train.diff))
+
+# 2. Cek apakah ada nilai negatif/nol. Jika ada, tambahkan konstanta (c) 
+# agar nilai minimum data menjadi > 0 (misalnya menjadi 1)
+min_val <- min(train.diff)
+
+if (min_val <= 0) {
+  c <- abs(min_val) + 1
+  train.diff_shifted <- train.diff + c
+} else {
+  train.diff_shifted <- train.diff
+}
+
+# 3. Plot Box-Cox pada data yang sudah di-shift
+bc_diff <- boxcox(train.diff_shifted ~ index_diff, lambda = seq(0.5, 2, by = 0.1))
+```
+```{r}
+# 4. Nilai lambda optimum (rounded)
+lambda_opt_diff <- bc_diff$x[which.max(bc_diff$y)]
+print(paste("Lambda optimum setelah diff:", lambda_opt_diff))
+```
+```{r}
+# 5. Selang kepercayaan 95% untuk lambda
+ci_lambda_diff <- bc_diff$x[bc_diff$y > max(bc_diff$y) - 0.5 * qchisq(0.95, df = 1)]
+
+# Batas bawah dan batas atas
+ci_lower_diff <- min(ci_lambda_diff)
+ci_upper_diff <- max(ci_lambda_diff)
+
+c(Batas_Bawah = ci_lower_diff, Batas_Atas = ci_upper_diff)
+```
+Diperoleh nilai λ optimum sebesar 1.1970 dengan selang kepercayaan 95% berada pada rentang 1.000–1.409. Karena selang tersebut mencakup nilai λ=1, maka dapat disimpulkan bahwa data train.diff sudah stasioner dalam varians, sehingga tidak diperlukan transformasi Box-Cox tambahan
+
+# Identifikasi Model
+
+## Plot ACF
+
+```{r}
+acf(train.diff)
+```
+
+Berdasarkan karakteristik plot di mana ACF mengalami cuts off pada lag 1 dan PACF tails off, maka model tentatif adalah ARIMA(0,1,1)
+
+```{r}
+pacf(train.diff)
+```
+Apabila diidentifikasi bahwa plot PACF mengalami cuts off pada lag 1 dan plot ACF meluruh secara bertahap (tails off), maka model tentatif utama yang terbentuk dari pendekatan Autoregressive murni adalah ARIMA(1,1,0).
+
+## Plot EAF
+
+```{r}
+eacf(train.diff)
+```
+
+Berdasarkan matriks EACF dari data train.diff, pola segitiga nol (o) diawali dari koordinat AR = 1 dan MA = 2. Oleh karena itu, model tentatif yang diidentifikasi dari matriks EACF adalah ARIMA(1,1,2), dengan model alternatif seperti ARIMA(1,1,3) dan ARIMA(2,1,3).
+
+# Pendugaan Parameter Model Tentatif
+
+## ARIMA (0,1,1)
+
+```{r}
+model1.da=Arima(train.diff, order=c(0,0,1),method="ML")
+summary(model1.da) #AIC=4752.56
+```
+```{r}
+lmtest::coeftest(model1.da) #seluruh parameter signifikan
+```
+
+## ARIMA (1,1,0)
+
+```{r}
+model2.da=Arima(train.diff, order=c(1,0,0),method="ML")
+summary(model2.da) #AIC=4753.48
+```
+```{r}
+lmtest::coeftest(model2.da) #seluruh parameter signifikan
+```
+
+## ARIMA (1,1,2)
+
+```{r}
+model3.da=Arima(train.diff, order=c(1,0,2),method="ML")
+summary(model3.da) 
+```
+```{r}
+lmtest::coeftest(model3.da) #seluruh parameter signifikan
+```
+
+## ARIMA (1,1,3)
+
+```{r}
+model4.da=Arima(train.diff, order=c(1,0,3),method="ML")
+summary(model4.da) 
+```
+```{r}
+lmtest::coeftest(model4.da) #seluruh parameter signifikan
+```
+
+## ARIMA (2,1,3)
+
+```{r}
+model5.da=Arima(train.diff, order=c(2,0,3),method="ML")
+summary(model5.da) 
+```
+
+# Ringkasan AIC
+
+```{r}
+model_tentatif <- data.frame(
+  Model = c("ARIMA(0,1,1)", "ARIMA(1,1,0)", "ARIMA(1,1,2)", "ARIMA(1,1,3)", "ARIMA(2,1,3)"),
+  AIC = c(AIC(model1.da), AIC(model2.da), AIC(model3.da), AIC(model4.da), AIC(model5.da)),
+  BIC = c(BIC(model1.da), BIC(model2.da), BIC(model3.da), BIC(model4.da), BIC(model5.da))
+)
+model_tentatif
+```
+
+Paling kecil ARIMA 1,1,2
+
+## Eksplorasi Sisaan 
+```{r}
+sisaan.da <- model3.da$residuals
+
+par(mfrow = c(2,2),    
+    mar = c(4,4,2,1),  
+    oma = c(0,0,2,0))  
+
+# Q-Q Plot
+qqnorm(sisaan.da, main = "Normal Q-Q Plot")
+qqline(sisaan.da, col = "blue", lwd = 2)
+
+# Plot Sisaan vs Waktu
+plot(sisaan.da, type = "p",
+     main = "Plot Sisaan vs Waktu",
+     xlab = "Waktu", ylab = "Sisaan")
+
+# ACF
+acf(sisaan.da, main = "ACF Sisaan")
+
+# PACF
+pacf(sisaan.da, main = "PACF Sisaan")
+```
+```{r}
+#1) Sisaan Menyebar Normal 
+ks.test(sisaan.da, "pnorm", mean = mean(sisaan.da), sd = sd(sisaan.da)) #gagal tolak H0 > sisaan menyebar normal
+```
+```{r}
+#2) Sisaan saling bebas/tidak ada autokorelasi 
+Box.test(sisaan.da, type = "Ljung-Box", lag = 20, fitdf = 3)  #gagal tolak H0 > sisaan saling bebas
+```
+```{r}
+#3) Sisaan homogen 
+Box.test((sisaan.da)^2, type = "Ljung-Box", lag = 20)  #gagal tolak H0 > sisaan homogen
+```
+```{r}
+#4) Nilai tengah sisaan sama dengan nol 
+t.test(sisaan.da, mu = 0, conf.level = 0.95)  #gagal tolak h0 > nilai tengah sisaan sama dengan 0
+```
+# Overfitting
+
+```{r}
+model3.da=Arima(train.diff, order=c(1,0,2),method="ML")
+summary(model3.da) 
+```
+```{r}
+lmtest::coeftest(model3.da) #tidak ada parameter signifikan
+```
+
